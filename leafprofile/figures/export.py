@@ -22,7 +22,7 @@ def sections_csv(sheet, mode):
     stream = StringIO(newline="")
     write = csv.writer(stream)
     write.writerow([
-        "测量单", "修订", "位置%", "描图", "基尖长mm", "覆盖宽mm", "轴长相对宽",
+        "测量单", "修订", "位置%", "描图", "方向状态", "基尖长mm", "覆盖宽mm", "轴长相对宽",
         "轴上侧", "轴下侧", "区间之间空缺", "实际段数",
     ])
     pairs = sheet["measures"]
@@ -31,10 +31,11 @@ def sections_csv(sheet, mode):
         source = pairs.get(key)
         if source is None:
             continue
+        orientation = "实际叶基待确认" if source.get("orientation", "known") != "known" else "基尖已确认"
         for row in source["sections"]:
             write.writerow(cell(value) for value in [
                 sheet["title"], sheet["revision"], round(row["station"] * 100), source["title"],
-                source["scale_mm"], row.get("width_mm"), row["width_ratio"],
+                orientation, source["scale_mm"], row.get("width_mm"), row["width_ratio"],
                 row["positive_ratio"], row["negative_ratio"], row["gap_ratio"], len(row["source"]),
             ])
     return stream.getvalue().encode("utf-8-sig")
@@ -72,11 +73,13 @@ def provenance(values):
     kind = escape(SOURCE_NAMES.get(values["kind"], values["kind"]))
     identity = escape(values["id"])
     calibration = values["scale_mm"]
-    if calibration is None:
-        unit_message = "未录入实尺，宽度以基尖长为单位。"
+    if values.get("orientation", "known") != "known":
+        orientation = "实际叶基待馆员确认，本页仅含基尖长归一的几何预览，非正式测量表。"
+    elif calibration is None:
+        orientation = "基尖方向已确认；未录入实尺，宽度以基尖长为单位。"
     else:
-        unit_message = f"以 {numeric(calibration)} mm 的基尖距离换算绝对尺寸。"
-    return f"<p>{kind} · <code>{identity}</code></p><p>{unit_message}</p>"
+        orientation = f"基尖方向已确认；以 {numeric(calibration)} mm 的基尖距离换算绝对尺寸。"
+    return f"<p>{kind} · <code>{identity}</code></p><p>{orientation}</p>"
 
 
 def specimen(values):

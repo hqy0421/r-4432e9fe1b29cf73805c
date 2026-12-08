@@ -47,6 +47,13 @@ details label { display: block; margin-top: 8px; }
 .candidate span + span { font-variant-numeric: tabular-nums; color: var(--quiet); }
 .evidence { display: grid; gap: 6px; margin-top: 10px; }
 .evidence button { text-align: left; font-size: .88rem; }
+#orientation-bar { margin-top: 10px; }
+label.check { display: inline-flex; align-items: center; gap: 6px; }
+.runs { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 14px; }
+.runs h3 { font-size: .9rem; color: var(--quiet); margin-bottom: 8px; }
+.run-line { margin: 4px 0; padding: 8px 10px; border-left: 3px solid #7a9e79; background: #eaf1e6; font-size: .88rem; }
+.run-line[data-held="true"] { border-color: #a56d39; background: #f5eee2; }
+#confirm-orientation select { flex: 1; }
 footer { padding: 16px 0 24px; }
 @media (max-width: 850px) {
   .workbench { grid-template-columns: minmax(0, 1fr); }

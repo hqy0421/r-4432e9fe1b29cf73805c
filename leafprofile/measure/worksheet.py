@@ -51,7 +51,7 @@ class Worksheets:
     def create(self, data):
         title = text(data.get("title"), "测量单标题", 70)
         details = text(data.get("purpose", ""), "测量目的", 360, blank=True)
-        measures = measure_pair(self.store, data)
+        measures = measure_pair(self.store, data, formal=True)
         identity = uuid4().hex
         stamp = now()
         encoded = self.pack({"measures": measures, "purpose": details, "journal": []})

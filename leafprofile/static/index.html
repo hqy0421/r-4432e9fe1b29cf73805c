@@ -24,9 +24,12 @@
         <label>试片 <select id="sample"><option value="">选择合成试片</option></select></label>
         <label>历史 <select id="case-list"><option value="">选择观察稿</option></select></label>
       </div>
+      <div class="loadbar" id="orientation-bar">
+        <label class="check"><input type="checkbox" id="orientation-unknown"> 搬展描图：只拿到轴的两头，暂不知哪头是叶基（双向判读）</label>
+      </div>
       <svg id="drawing" role="img" aria-label="叶片原图和当前证据"></svg>
       <div id="tools" class="tools" aria-label="描图工具">
-        <button data-tool="outline">外缘</button><button data-tool="base">标叶基</button><button data-tool="tip">标叶尖</button>
+        <button data-tool="outline">外缘</button><button data-tool="base">标轴端一</button><button data-tool="tip">标轴端二</button>
         <button data-tool="midrib">中脉</button><button data-tool="branch">侧脉</button><button id="commit-stroke">结束脉线</button>
         <button id="undo">撤销最后一步</button>
       </div>
@@ -55,6 +58,15 @@
         <svg id="reference" role="img" aria-label="候选参照与同项证据"></svg>
         <div id="evidence" class="evidence"></div>
       </div>
+      <div id="runs" class="runs" hidden></div>
+      <form id="confirm-orientation" hidden>
+        <label for="base-choice">馆员确认实际叶基（测量工作单将从这头重标截面与距离，换选会重算刻度）</label>
+        <div class="form-row">
+          <select id="base-choice"></select>
+          <button type="submit" class="primary">确认实际叶基并重判</button>
+        </div>
+        <p id="orientation-note" class="caption"></p>
+      </form>
       <form id="enroll" hidden>
         <label for="taxon">为当前存档原图补录参照</label>
         <div class="form-row"><select id="taxon"><option value="">由讲解员选择标本类</option></select>

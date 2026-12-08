@@ -96,6 +96,12 @@ class Store:
                 ],
             }
 
+    def update_sketch(self, case, sketch):
+        """Persist a curator-confirmed redirection of the same traced outline."""
+        with self.connection() as db:
+            db.execute("UPDATE cases SET sketch = ? WHERE id = ?",
+                       (encode(sketch), case["id"]))
+
     def save_verdict(self, case, verdict_id, result, reference_ids, *, new=False):
         with self.connection() as db:
             if new:

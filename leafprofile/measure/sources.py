@@ -54,14 +54,26 @@ def measure_request(store, side, selected):
     kind, key = side.get("kind"), source_key(side.get("key"))
     raw = select_sketch(store, kind, key)
     length = maybe_length(side.get("scale_mm"))
+    orientation = raw["sketch"].get("orientation", "known")
+    if orientation != "known":
+        # Held cases may still be compared on unit-free geometry, but no formal
+        # scale, millimetre table or saved worksheet may use a default direction.
+        if length is not None:
+            raise MeasurementError("实际叶基尚未确认，不能录入实尺或出具正式测量表。")
+        if side.get("formal"):
+            raise MeasurementError("实际叶基尚未确认，不能保存正式测量单。")
     result = Shape.read(raw["sketch"]).inspect(length, selected)
+    result["orientation"] = orientation
     return {"title": raw["title"], "id": key, "kind": kind, **result}
 
 
-def measure_pair(store, data):
+def measure_pair(store, data, formal=False):
     station_inputs = data.get("stations", DEFAULT_STATIONS)
-    first = measure_request(store, data.get("first"), station_inputs)
-    second = measure_request(store, data.get("second"), station_inputs) if data.get("second") else None
+    first_input = dict(data.get("first") or {}, formal=formal)
+    second_input = data.get("second")
+    first = measure_request(store, first_input, station_inputs)
+    second = (measure_request(store, dict(second_input, formal=formal), station_inputs)
+              if second_input else None)
     return {
         "first": first, "second": second,
         "delta": differences(first, second) if second else None,

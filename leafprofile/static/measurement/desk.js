@@ -11,6 +11,7 @@ const panels = [...document.querySelectorAll("[data-pane]")];
 let sourceChoices;
 let previewSeq = 0;
 let visibleRequest = null;
+let lastPreview = null;
 let saving = false;
 
 function notify(message, error = false) {
@@ -55,6 +56,40 @@ function readChoice() {
           stations: parseStations(query.elements.stations.value)};
 }
 
+function selectedKindKey(side) {
+  const fields = query.elements;
+  const kind = fields[side + "_kind"].value;
+  const key = fields[side + "_key"].value;
+  return {kind, key};
+}
+
+function heldSketches() {
+  // A case/reference/trial sketch is held until its orientation is confirmed. The
+  // source list does not carry orientation, so the preview response is the source
+  // of truth; before any preview we cannot know and rely on the server guard.
+  const held = [];
+  if (lastPreview) for (const side of ["first", "second"]) {
+    const item = lastPreview[side];
+    if (item && item.orientation === "unknown") held.push(item.title);
+  }
+  return held;
+}
+
+function reflectOrientationGuard() {
+  const held = heldSketches();
+  const warning = id("orientation-warning");
+  warning.hidden = held.length === 0;
+  warning.textContent = held.length
+    ? "「" + held.join("、") + "」的实际叶基尚未确认：当前只给基尖长归一的几何预览，不能录入实尺，也不能保存或导出正式测量表。请先回「叶形辨识台」确认实际叶基。"
+    : "";
+  const blocked = held.length > 0;
+  for (const side of ["first", "second"]) query.elements[side + "_length"].disabled =
+    blocked || !setup(side).kind;
+  const saveButton = sheet.querySelector("button.primary");
+  if (saveButton) saveButton.disabled = blocked;
+  return blocked;
+}
+
 const player = new Measurements();
 const envelope = new Envelope(readChoice, notify);
 const overlay = new Overlay(readChoice, notify);
@@ -91,12 +126,16 @@ async function compare(event) {
   try {
     const result = await send("/preview", input);
     if (sequence === previewSeq) {
+      lastPreview = result;
       player.load(result);
       visibleRequest = input;
+      const held = reflectOrientationGuard();
       sheet.hidden = false;
       if (!sheet.elements.title.value) sheet.elements.title.value = result.first.title + " · 测量";
       show("result");
-      notify("已按实际原图测出截面、轮廓和分区。");
+      notify(held ?
+        "实际叶基未确认：仅显示几何预览，已禁用实尺录入与正式测量单。" :
+        "已按实际原图测出截面、轮廓和分区。");
     }
   } catch (error) {
     if (sequence === previewSeq) notify(error.message, true);
@@ -108,6 +147,10 @@ async function compare(event) {
 async function save(event) {
   event.preventDefault();
   if (!visibleRequest || saving) return;
+  if (reflectOrientationGuard()) {
+    notify("实际叶基尚未确认，不能保存正式测量表。", true);
+    return;
+  }
   saving = true;
   const submit = event.submitter;
   submit.disabled = true;
@@ -131,6 +174,8 @@ for (const side of ["first", "second"]) {
   query.elements[side + "_kind"].addEventListener("change", () => customize(side));
 }
 query.addEventListener("change", () => {
+  lastPreview = null;
+  id("orientation-warning").hidden = true;
   envelope.update(Boolean(setup("second").kind));
   overlay.clear();
 });

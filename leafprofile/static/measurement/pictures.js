@@ -8,6 +8,11 @@ function makeFigures(side, chosen, all, veins, focus) {
   const fig = el("figure");
   const map = vector("svg", {class: "drawing", role: "img", "aria-label": side.title + "原始测量线"});
   fig.append(el("figcaption", side.title), map);
+  const held = side.orientation === "unknown";
+  if (held) {
+    const banner = el("p", "实际叶基待确认 · 仅几何预览，不出毫米与正式测量单", "orientation-warning");
+    group.append(banner);
+  }
   const selected = row => Math.round(row.station * 100) === chosen;
   const overlays = side.sections.filter(row => all || selected(row)).map(row => ({
     segments: row.source,
@@ -23,7 +28,8 @@ function makeFigures(side, chosen, all, veins, focus) {
     ? side.centroid_mm.map(part => number(part, 2)).join(", ") + " mm"
     : number(side.centroid_axis * 100, 1) + "% 轴位";
   const details = facts([
-    ["实测基尖轴", side.scale_mm === null ? "未填写" : number(side.scale_mm) + " mm"],
+    ["方向状态", held ? "实际叶基待馆员确认" : "基尖方向已确认"],
+    ["实测基尖轴", side.scale_mm === null ? (held ? "未确认叶基，暂不能录入" : "未填写") : number(side.scale_mm) + " mm"],
     ["面积", side.area_mm2 === null ? number(side.area_ratio) + " 轴长²" : number(side.area_mm2) + " mm²"],
     ["周长", side.perimeter_mm === null ? number(side.perimeter_ratio) + " 轴长" : number(side.perimeter_mm) + " mm"],
     ["最宽样点", number(side.widest.station * 100, 1) + "%"],

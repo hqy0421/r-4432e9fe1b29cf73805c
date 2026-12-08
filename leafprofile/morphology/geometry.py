@@ -23,12 +23,18 @@ class Sketch:
     base: int
     tip: int
     veins: tuple[Stroke, ...]
+    orientation: str = "known"
 
     def wire(self):
         return {
             "outline": self.edge, "base": self.base, "tip": self.tip,
+            "orientation": self.orientation,
             "veins": [{"kind": line.kind, "points": line.points} for line in self.veins],
         }
+
+    def reversed(self):
+        """The same traced axis, read from the other end: base and tip swap roles."""
+        return Sketch(self.edge, self.tip, self.base, self.veins, self.orientation)
 
 
 @dataclass(frozen=True)
@@ -101,6 +107,9 @@ def parse_sketch(raw):
     base, tip = raw.get("base"), raw.get("tip")
     if any(type(i) is not int or not 0 <= i < len(edge) for i in (base, tip)) or base == tip:
         raise DrawingError("请选择不同的叶基与叶尖外缘点。")
+    orientation = raw.get("orientation", "known")
+    if orientation not in ("known", "unknown"):
+        raise DrawingError("方向状态只能是已知基尖或暂未确认。")
     if hypot(*(edge[tip][i] - edge[base][i] for i in (0, 1))) < 1e-4:
         raise DrawingError("叶基与叶尖距离过短。")
     if abs(signed_area(edge)) < 1e-8:
@@ -124,7 +133,7 @@ def parse_sketch(raw):
         if any(a == b for a, b in zip(points, points[1:])):
             raise DrawingError("脉线的相邻点不能重合。")
         veins.append(Stroke(line["kind"], points))
-    sketch = Sketch(edge, base, tip, tuple(veins))
+    sketch = Sketch(edge, base, tip, tuple(veins), orientation)
     frame = Frame.of(sketch)
     normalized = tuple(map(frame.normalize, edge))
     if min(t for t, _ in normalized) < -0.18 or max(t for t, _ in normalized) > 1.18:

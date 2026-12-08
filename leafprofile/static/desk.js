@@ -4,14 +4,17 @@ const el = (id) => document.getElementById(id);
 const drawing = el("drawing");
 const refDrawing = el("reference");
 const labels = {proportion: "比例剖面", margin: "粗细叶缘", veins: "脉线草图"};
-const messages = {empty: "参考库为空", outside: "拒识 · 超出本馆参考范围", ambiguous: "拒识 · 前两类证据过近"};
+const messages = {empty: "参考库为空", outside: "拒识 · 超出本馆参考范围", ambiguous: "拒识 · 前两类证据过近",
+  direction_conflict: "留待确认 · 两个轴方向可信但指向不同类，未确认叶基前不出正式测量表"};
 const modes = {outline: "沿外缘逐点点击，至少 8 点，提交时自动闭合。",
-  base: "点选现有外缘点作为叶基。", tip: "点选现有外缘点作为叶尖。",
+  base: "点选现有外缘点作为轴的一端（方向未知时先标轴端一）。",
+  tip: "点选现有外缘点作为轴的另一端（方向未知时先标轴端二）。",
   midrib: "从叶基开始逐点描中脉，再结束脉线。", branch: "从靠近中脉处开始描侧脉，再结束脉线。"};
-const emptySketch = () => ({outline: [], veins: [], base: null, tip: null});
+const emptySketch = () => ({outline: [], veins: [], base: null, tip: null, orientation: "known"});
 let sketch = emptySketch(), activeCase = null, activeVerdict = null;
 let mode = "outline", pending = [], edits = [], candidateIndex = 0, channel = "proportion";
 let data = null, busy = false;
+const unknownOrientation = () => sketch.orientation === "unknown";
 
 async function request(path, payload) {
   const response = await fetch(path, payload === undefined ? {} : {
@@ -93,15 +96,22 @@ function renderDrawing(svg, form, proof, editing = false) {
   }
   for (const segment of proof?.sections ?? []) trace(svg, segment, "#9c4e26", 1.8);
   for (const stroke of proof?.strokes ?? []) trace(svg, stroke, "#9c4e26", 2.8);
-  pin(svg, form.outline[form.base], "#214d36", "叶基", radius * 1.30);
-  pin(svg, form.outline[form.tip], "#a35b2f", "叶尖", radius * 1.30);
+  const held = form.orientation === "unknown";
+  pin(svg, form.outline[form.base], "#214d36", held ? "轴端一（候选叶基）" : "叶基", radius * 1.30);
+  pin(svg, form.outline[form.tip], "#a35b2f", held ? "轴端二（候选叶基）" : "叶尖", radius * 1.30);
 }
 
 function renderSketch(proof) {
   renderDrawing(drawing, sketch, proof, !activeCase);
   drawing.dataset.edit = String(!activeCase);
-  el("draw-note").textContent = activeCase ? "正在查看存档原图。" :
-    modes[mode] + " 外缘 " + sketch.outline.length + " 点，脉线 " + sketch.veins.length + " 笔。";
+  const held = unknownOrientation();
+  if (activeCase) {
+    el("draw-note").textContent = held ?
+      "正在查看存档原图 · 方向待馆员确认，测量台只给几何预览。" : "正在查看存档原图。";
+  } else {
+    el("draw-note").textContent = (held ? "双向判读 · " : "") + modes[mode] +
+      " 外缘 " + sketch.outline.length + " 点，脉线 " + sketch.veins.length + " 笔。";
+  }
   el("raw").value = JSON.stringify(sketch);
   for (const button of el("tools").querySelectorAll("[data-tool]")) {
     button.setAttribute("aria-pressed", String(button.dataset.tool === mode));
@@ -109,16 +119,19 @@ function renderSketch(proof) {
 }
 
 function syncControls() {
-  for (const id of ["blank", "sample", "case-list", "import", "verdict-list", "taxon"]) el(id).disabled = busy;
+  for (const id of ["blank", "sample", "case-list", "import", "verdict-list", "taxon", "orientation-unknown"])
+    el(id).disabled = busy;
   el("submit").disabled = busy || Boolean(activeCase) || !data;
   el("title").readOnly = busy || Boolean(activeCase);
   el("rerun").disabled = busy || !activeCase;
   el("add-ref").disabled = busy || !activeCase || Boolean(activeCase.enrolled);
   el("tools").hidden = Boolean(activeCase);
+  el("orientation-bar").hidden = Boolean(activeCase);
 }
 
 function draft(form, title) {
   sketch = structuredClone(form);
+  sketch.orientation ??= "known";
   activeCase = activeVerdict = null;
   edits = [];
   pending = [];
@@ -127,6 +140,7 @@ function draft(form, title) {
   drawing.dataset.frame = form.outline.length ? "" : "fixed";
   el("title").value = title;
   el("case-list").value = "";
+  el("orientation-unknown").checked = unknownOrientation();
   renderResults();
   syncControls();
 }
@@ -160,6 +174,48 @@ function evidenceLabel(name, part) {
   return labels[name] + " · " + metrics + " · 距离 " + fmt(part.distance);
 }
 
+function runSummary(run) {
+  const verdict = run.suggested ? data.taxa[run.suggested] : messages[run.state] || run.state;
+  return (run.direction === "forward" ? "轴端一为基" : "轴端二为基") + " → " + verdict +
+    " ｜ 分差 " + fmt(run.gap);
+}
+
+function renderRuns(result) {
+  const box = el("runs");
+  const runs = result.runs;
+  box.hidden = !runs;
+  box.replaceChildren();
+  if (!runs) return;
+  const heading = document.createElement("h3");
+  heading.textContent = "两个轴方向的实际特征判读（交换录入顺序只交换下列两行，不改变总结论）";
+  box.append(heading);
+  for (const run of runs) {
+    const line = document.createElement("p");
+    line.className = "run-line";
+    line.dataset.held = String(!run.suggested);
+    line.textContent = runSummary(run);
+    box.append(line);
+  }
+}
+
+function renderOrientationPanel() {
+  const panel = el("confirm-orientation");
+  const heldCase = activeCase && activeCase.sketch.orientation === "unknown";
+  panel.hidden = !heldCase;
+  if (!heldCase) return;
+  const outline = activeCase.sketch.outline;
+  const ends = [
+    [activeCase.sketch.base, "轴端一 · 外缘点 " + (activeCase.sketch.base + 1) +
+      " 坐标 " + outline[activeCase.sketch.base].join(", ")],
+    [activeCase.sketch.tip, "轴端二 · 外缘点 " + (activeCase.sketch.tip + 1) +
+      " 坐标 " + outline[activeCase.sketch.tip].join(", ")],
+  ];
+  const choice = el("base-choice");
+  choice.replaceChildren(...ends.map(([value, label]) => new Option(label, String(value))));
+  el("orientation-note").textContent =
+    "确认后描图轮廓不变，只把该端点定为实际叶基；测量台将从这头重标截面和距离。之后改选另一头需要重新确认并重算刻度。";
+}
+
 function renderResults() {
   const result = activeVerdict?.result;
   const outcome = el("outcome");
@@ -168,7 +224,9 @@ function renderResults() {
     (result.suggested ? "候选建议 · " + data.taxa[result.suggested] : messages[result.state]) +
     " ｜ 分差 " + fmt(result.gap) + " ｜ 参照 " + activeVerdict.reference_ids.length + " 张";
   el("history").hidden = !result;
-  el("enroll").hidden = !activeCase;
+  el("enroll").hidden = !activeCase || activeCase.sketch.orientation === "unknown";
+  renderOrientationPanel();
+  renderRuns(result ?? {});
   el("add-ref").textContent = activeCase?.enrolled ? "已补录 · " + data.taxa[activeCase.enrolled.taxon] : "补录";
   const list = el("verdict-list");
   list.replaceChildren(...(activeCase?.verdicts ?? []).map((item, index, all) =>
@@ -265,9 +323,29 @@ el("import").onclick = () => {
         !(raw.veins ?? []).every(v => v && ["midrib", "branch"].includes(v.kind)
           && Array.isArray(v.points) && v.points.length <= 64 && v.points.every(point)))
       throw new Error("描图的坐标或脉线结构无效。");
-    draft({...raw, veins: raw.veins ?? []}, el("title").value);
+    const orientation = raw.orientation === "unknown" ? "unknown" : "known";
+    draft({...raw, orientation, veins: raw.veins ?? []}, el("title").value);
     status("已载入描图。");
   } catch (error) { status("导入失败 · " + error.message, true); }
+};
+el("orientation-unknown").onchange = (event) => {
+  if (activeCase) return;
+  checkpoint();
+  sketch.orientation = event.target.checked ? "unknown" : "known";
+  renderSketch();
+  status(sketch.orientation === "unknown" ?
+    "双向判读：提交时会分别把两个轴端当叶基计算，结论与录入顺序无关。" : "按已知基尖单向判读。");
+};
+el("confirm-orientation").onsubmit = (event) => {
+  event.preventDefault();
+  if (!activeCase) return;
+  perform(async () => {
+    const base = Number(el("base-choice").value);
+    const saved = await request("/api/cases/" + activeCase.id + "/orientation", {base});
+    openCase(saved, saved.active_verdict);
+    await loadLists();
+    status("已确认实际叶基并重判；测量台可从这头标定截面与距离。");
+  });
 };
 el("case-list").onchange = (event) => perform(async () => {
   if (!event.target.value) return;

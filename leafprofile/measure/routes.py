@@ -26,12 +26,17 @@ def respond_file(handler, sheet, extension, values):
             raise MeasurementError("请选择导出的左图或右图。")
         data, kind = sections_csv(sheet, side), "text/csv"
     elif extension == "measurements.json":
+        measures = sheet["measures"]
         package = {
-            "schema": "leafprofile-measurement/1",
+            "schema": "leafprofile-measurement/2",
             "title": sheet["title"],
             "recorded_revision": sheet["revision"],
             "sources": sheet["sources"],
-            "measurement": sheet["measures"],
+            "orientations": {
+                side: measures[side].get("orientation", "known")
+                for side in ("first", "second") if measures.get(side)
+            },
+            "measurement": measures,
             "notes": sheet["journal"],
         }
         data = (json.dumps(package, allow_nan=False, ensure_ascii=False, indent=2) + "\n").encode("utf8")

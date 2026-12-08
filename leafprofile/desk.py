@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from .features import describe
 from .geometry import parse_sketch
-from .matcher import OfflineMatcher, Reference
+from .matcher import DIRECTION_CONFLICT, OfflineMatcher, Reference
 from .samples import TAXA, trials
 
 
@@ -37,10 +37,18 @@ class Desk:
             raise DeskError("找不到这张观察稿。", 404)
         return case
 
+    def _answer(self, sketch, refs):
+        """Run one orientation for known base-tip drawings, both ends when unknown."""
+        if sketch.orientation == "known" or not hasattr(self.adapter, "rank_both"):
+            return self.adapter.rank(describe(sketch), refs)
+        answer = self.adapter.rank_both(describe(sketch), describe(sketch.reversed()), refs)
+        answer["bidirectional"] = True
+        return answer
+
     def analyze(self, case, *, new=False):
-        profile = describe(parse_sketch(case["sketch"]))
+        sketch = parse_sketch(case["sketch"])
         refs = self.store.snapshot()
-        answer = self.adapter.rank(profile, refs)
+        answer = self._answer(sketch, refs)
         verdict_id = uuid4().hex
         self.store.save_verdict(case, verdict_id, answer, [ref.id for ref in refs], new=new)
         return {**self.load(case["id"]), "active_verdict": verdict_id}
@@ -53,10 +61,34 @@ class Desk:
     def rerun(self, case_id):
         return self.analyze(self.load(case_id))
 
+    def confirm_orientation(self, case_id, base):
+        """The curator picks which traced end is the real leaf base.
+
+        The outline and veins are untouched; only the base/tip roles change. Every
+        measurement derived from the axis is recomputed from this confirmed base, so
+        choosing the other end later simply re-runs with a recalibrated scale.
+        """
+        if type(base) is not int:
+            raise DeskError("请指定实际叶基对应的外缘点。")
+        case = self.load(case_id)
+        sketch = parse_sketch(case["sketch"])
+        if base not in (sketch.base, sketch.tip):
+            raise DeskError("实际叶基只能在轴的两个已描端点中选择。")
+        if sketch.orientation == "known":
+            raise DeskError("这张观察稿的基尖方向已确认，无需再选。", 409)
+        chosen = sketch if base == sketch.base else sketch.reversed()
+        confirmed = type(sketch)(chosen.edge, chosen.base, chosen.tip, chosen.veins, "known")
+        wire = confirmed.wire()
+        self.store.update_sketch(case, wire)
+        return self.analyze({**case, "sketch": wire})
+
     def enroll(self, case_id, taxon, title):
         if not isinstance(taxon, str) or taxon not in TAXA:
             raise DeskError("请选择展馆内的标本类。")
         case = self.load(case_id)
+        sketch = parse_sketch(case["sketch"])
+        if sketch.orientation != "known":
+            raise DeskError("请先由馆员确认实际叶基，再补录参照。", 409)
         ref = Reference(uuid4().hex, taxon, title_of(title, case["title"]), case["sketch"])
         record, added = self.store.add_reference(ref, case_id)
         if not added and record["taxon"] != taxon:

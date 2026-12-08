@@ -10,6 +10,15 @@ from .geometry import parse_sketch
 
 WEIGHTS = {"proportion": .50, "margin": .25, "veins": .25}
 
+# A new rejection reason: both orientations are credible but point at different taxa.
+DIRECTION_CONFLICT = "direction_conflict"
+DIRECTION_MESSAGES = {
+    "empty": "参考库为空",
+    "outside": "拒识 · 超出本馆参考范围",
+    "ambiguous": "拒识 · 前两类证据过近",
+    DIRECTION_CONFLICT: "留待确认 · 两个轴方向可信但指向不同标本类",
+}
+
 
 @dataclass(frozen=True)
 class Reference:
@@ -50,7 +59,7 @@ class OfflineMatcher:
     max_distance = .21
     min_gap = .036
 
-    def rank(self, query, references):
+    def rank_profiles(self, query, references):
         best = {}
         for ref in references:
             score, parts = compare(query, describe(parse_sketch(ref.sketch)))
@@ -74,4 +83,44 @@ class OfflineMatcher:
             "state": state, "suggested": ordered[0]["taxon"] if state == "suggested" else None,
             "gap": gap, "model": self.name, "candidates": ordered[:4],
             "thresholds": {"distance": self.max_distance, "gap": self.min_gap},
+        }
+
+    def rank(self, query, references):
+        return self.rank_profiles(query, references)
+
+    def rank_both(self, forward, reverse, references):
+        """Rank the same traced axis read from both ends.
+
+        Swapping which end is entered first only swaps the two labelled runs, so the
+        combined conclusion is independent of entry order. When each orientation is
+        independently credible but they name different taxa, the case is held for
+        confirmation instead of silently adopting the first-entered direction.
+        """
+        first = self.rank_profiles(forward, references)
+        second = self.rank_profiles(reverse, references)
+        runs = [
+            {"direction": "forward", **first},
+            {"direction": "reverse", **second},
+        ]
+        states = {first["state"], second["state"]}
+        if "empty" in states:
+            state, suggested = "empty", None
+        elif states == {"suggested"} and first["suggested"] == second["suggested"]:
+            state, suggested = "suggested", first["suggested"]
+        elif states == {"suggested"}:
+            state, suggested = DIRECTION_CONFLICT, None
+        elif "suggested" in states:
+            # One end reads as a credible taxon while the other end is rejected;
+            # the untrusted end blocks an automatic call, so hold for confirmation.
+            state, suggested = DIRECTION_CONFLICT, None
+        else:
+            # Neither orientation is credible on its own; surface the strongest
+            # single-direction rejection reason for the reviewer.
+            priority = {"outside": 0, "ambiguous": 1, "empty": 2}
+            chosen = min((first, second), key=lambda run: priority[run["state"]])
+            state, suggested = chosen["state"], None
+        return {
+            "state": state, "suggested": suggested, "model": self.name,
+            "gap": first["gap"], "candidates": first["candidates"],
+            "thresholds": first["thresholds"], "runs": runs,
         }

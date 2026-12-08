@@ -21,7 +21,7 @@ STATIC = Path(__file__).with_name("static")
 PAGES = {"/": "index.html", "/desk.js": "desk.js", "/desk.css": "desk.css"}
 for name in ["index.html", "measure.css", "desk.js", "ui.js", "pictures.js", "archive.js", "envelope.js", "overlay.js", "caliper.js", "draw.js"]:
     PAGES["/measurement/" + name] = "measurement/" + name
-CASE_PATH = re.compile(r"/api/cases/([0-9a-f]{32})(?:/(rerun|enroll))?")
+CASE_PATH = re.compile(r"/api/cases/([0-9a-f]{32})(?:/(rerun|enroll|orientation))?")
 
 
 def handler_for(desk):
@@ -93,8 +93,12 @@ def handler_for(desk):
                         return
                     if method == "POST" and action:
                         body = self.read_object()
-                        result = (desk.rerun(case_id) if action == "rerun" else
-                                  desk.enroll(case_id, body.get("taxon"), body.get("title")))
+                        if action == "rerun":
+                            result = desk.rerun(case_id)
+                        elif action == "orientation":
+                            result = desk.confirm_orientation(case_id, body.get("base"))
+                        else:
+                            result = desk.enroll(case_id, body.get("taxon"), body.get("title"))
                         self.json_response(result)
                         return
                 raise DeskError("找不到该操作。", 404)
